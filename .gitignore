@@ -223,3 +223,7 @@ data/*.lock
 data/.*.lock
 !data/samples/.gitkeep
 !data/samples/sample_weather_data.csv
+
+#i dont want docs to be tracked anymore 
+docs/  
+

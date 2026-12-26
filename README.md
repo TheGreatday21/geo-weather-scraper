@@ -54,11 +54,7 @@ WEATHER_SCRAPPING_TOOL/
 │   └── exploration.ipynb        # Executed EDA notebook (auto-falls back to sample CSV)
 ├── data/
 │   └── samples/
-│       └── sample_weather_data.csv  # 210-row stratified sample for fresh clones
-├── docs/
-│   ├── ARCHITECTURE_CHANGELOG.md    # Step-by-step refactor guide
-│   ├── DATA_INSIGHTS.md             # Findings report from full 17,067-row dataset
-│   └── charts/                      # Generated visualizations
+│       └── sample_weather_data.csv  # 210-row stratified sample for fresh clone
 ├── tests/                       # Seam-level unittest suite (no network or global patching)
 ├── GLOSSARY.md                  # Domain vocabulary
 ├── .env.example                 # Environment variable template
