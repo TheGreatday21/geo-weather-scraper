@@ -2,8 +2,6 @@
 
 Automated OpenWeatherMap data collection pipeline, desktop GUI, and exploratory climate analysis across the **Kampala–Mukono–Jinja corridor** in Uganda (`UTC+3`, East African Time).
 
-![Corridor microclimates across the 7 core locations](docs/charts/corridor_microclimates.png)
-
 ## Highlights & Key Findings
 
 Between **January 29 and December 23, 2026**, automated runs collected **17,067 observations** (17,066 unique `(timestamp, location)` rows) across central Uganda:
@@ -12,13 +10,9 @@ Between **January 29 and December 23, 2026**, automated runs collected **17,067 
 - **Corridor microclimates:** **Kyaliwajjala** is warmest during midday (`28.09 °C`; **Bugembe** leads all-hours mean at `27.43 °C` due to heavier midday sampling). Across all hours, **Bugembe** records the lowest rain frequency (`7.2%` vs. `15.3%` in **Bugujju**), while **Kyetume** is consistently windiest (`3.26 m/s` average).
 - **Strong physical coupling:** temperature correlates tightly with humidity (`r = -0.95`) and moderately with surface pressure (`r = -0.57`).
 
-Read the full analysis in **[docs/DATA_INSIGHTS.md](docs/DATA_INSIGHTS.md)** or explore **[notebooks/exploration.ipynb](notebooks/exploration.ipynb)** (runs out of the box using the included 210-row sample at `data/samples/sample_weather_data.csv`).
-
-![Raw vs midday-matched monthly trends](docs/charts/monthly_bias_controlled.png)
-
 ## Architecture
 
-The codebase is structured around deep, testable modules with explicit seams (see **[docs/ARCHITECTURE_CHANGELOG.md](docs/ARCHITECTURE_CHANGELOG.md)** for the full before/after walkthrough and **[GLOSSARY.md](GLOSSARY.md)** for domain terms):
+The codebase is structured around deep, testable modules with explicit seams (see **[GLOSSARY.md](GLOSSARY.md)** for domain terms):
 
 | Module | Responsibility |
 | --- | --- |
