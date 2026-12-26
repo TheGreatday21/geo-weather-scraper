@@ -1,30 +1,29 @@
-# Weather Data app for mac
+# Geo-Weather Scraper — Desktop GUI
 
-This is a **separate GUI application** for the weather  application. 
+Desktop interface built with Tkinter (`ttk`) for configuring, running, and monitoring the shared weather collection pipeline.
 
-It provides a desktop interface to:
-- Set your OpenWeather API key (saved into the pipeline’s `.env`)
-- Configure the number of iterations + delay of iterations 
-- You can easily edit the list of locations
-- Start/Stop the collection loop
-- View logs live
+## Features
+
+- Loads and saves settings directly to the repository root `.env` (`OPENWEATHER_API_KEY`, `SCRAPE_DELAY_MINUTES`, `NUM_ITERATIONS`, and `LOCATIONS`) — changes apply to CLI and cron runs too.
+- Displays a live dataset snapshot (records, unique locations, latest EAT timestamp) from `data/weather_data.csv`.
+- Runs the shared `src.pipeline.run_pipeline()` runner in a background thread with instant cancellation, determinate progress bar, and overlap-lock protection.
+- Streams redacted logs in real time with `INFO`/`WARNING`/`ERROR` highlighting, bounded to the latest 1,000 lines.
+- Keyboard shortcuts: `Cmd+S` / `Ctrl+S` saves `.env`, `Esc` stops an active run.
 
 ## Requirements
 
-- macOS with Python 3 installed
-- The main pipeline directory must exist next to this folder (this repo already has it)
+- Python 3.10+ with Tkinter installed (included with standard macOS/Windows Python installers).
+- Core pipeline dependencies installed from the repo root: `pip install -r requirements.txt`.
 
-## Run the GUI
+## Launch
 
-From the project root:
+From the repository root:
 
 ```bash
-cd "/Users/user_name/WEATHER_SCRAPPING_TOOL/gui_app"
-python3 src/app.py
+python3 gui_app/app.py
 ```
 
 ## Notes
 
-- This GUI imports and reuses the pipeline code from `../src/` (so you only maintain one scraper).
-- Output CSV is still written by the pipeline into `../data/` (same as CLI mode).
-
+- Output CSV is written to `<repo-root>/data/weather_data.csv` (the same file used by `main.py` and cron).
+- Credentials are redacted before entering the log queue or widget.

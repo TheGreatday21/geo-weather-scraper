@@ -1,99 +1,88 @@
 """
-Main entry point for weather data pipeline.
+CLI entry point for the weather data collection pipeline.
 """
-import logging
-import time
-import sys
-from src.scraper import WeatherScraper
-from src.parser import WeatherParser
-from src.storage import WeatherStorage
-from src.config import (
-    DEFAULT_LOCATIONS,
-    SCRAPE_DELAY_SECONDS,
-    NUM_ITERATIONS,
-    LOG_LEVEL,
-    LOG_FORMAT
-)
+from __future__ import annotations
 
-# Configure logging
-logging.basicConfig(
-    level=LOG_LEVEL,
-    format=LOG_FORMAT,
-    handlers=[
-        logging.StreamHandler(sys.stdout)
-    ]
-)
+import argparse
+import logging
+import sys
+from dataclasses import replace
+from pathlib import Path
+from typing import Sequence
+
+from src.config import load_settings
+from src.logging_utils import configure_logging, remove_handlers
+from src.pipeline import run_pipeline
 
 logger = logging.getLogger(__name__)
 
 
-def main():
-    """Main function to orchestrate weather data collection."""
-    logger.info("Starting weather data pipeline...")
-    
-    # Initialize components
-    scraper = WeatherScraper()
-    parser = WeatherParser()
-    storage = WeatherStorage()
-    
-    # Collect weather data over multiple iterations
-    all_weather_data = []
-    
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Collect weather observations from OpenWeatherMap and append them to CSV."
+    )
+    parser.add_argument(
+        "--iterations",
+        type=int,
+        default=None,
+        help="Override NUM_ITERATIONS from .env / environment.",
+    )
+    parser.add_argument(
+        "--delay",
+        type=int,
+        default=None,
+        help="Override SCRAPE_DELAY_MINUTES from .env / environment.",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Collect a single cycle with zero delay (shorthand for --iterations 1 --delay 0).",
+    )
+    parser.add_argument(
+        "--env-file",
+        type=Path,
+        default=None,
+        help="Path to an alternate .env file (defaults to repository root .env).",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
-        for iteration in range(NUM_ITERATIONS):
-            logger.info(f"Reading {iteration + 1} of {NUM_ITERATIONS}")
-            
-            # Fetch weather data for all locations
-            iteration_data = scraper.fetch_multiple_locations(DEFAULT_LOCATIONS)
-            
-            if iteration_data:
-                all_weather_data.extend(iteration_data)
-                logger.info(f"Collected {len(iteration_data)} records in this iteration")
-            else:
-                logger.warning("No data collected in this iteration")
-            
-            # Wait before next iteration (except for the last one)
-            if iteration < NUM_ITERATIONS - 1:
-                logger.info(f"Waiting {SCRAPE_DELAY_SECONDS // 60} minutes before next reading...")
-                time.sleep(SCRAPE_DELAY_SECONDS)
-        
-        # Process and save data
-        if not all_weather_data:
-            logger.error("No weather data has been collected")
-            return
-        
-        # Validate data
-        if not parser.validate_data(all_weather_data):
-            logger.error("Data validation failed")
-            return
-        
-        # Convert to DataFrame
-        df = parser.to_dataframe(all_weather_data)
-        
-        # Save to CSV
-        if storage.save_to_csv(df, append=True):
-            logger.info(f"Successfully saved {len(df)} records to {storage.get_filepath()}")
-            
-            # Display summary statistics
-            stats = parser.get_summary_stats(df)
-            logger.info(f"Summary: {stats}")
+        settings = load_settings(env_path=args.env_file, require_api_key=True)
+        overrides: dict[str, int] = {}
+        if args.once:
+            overrides["num_iterations"] = 1
+            overrides["scrape_delay_minutes"] = 0
         else:
-            logger.error("Failed to save data to CSV")
-            return
-        
-        logger.info("Weather data pipeline completed successfully")
-        
+            if args.iterations is not None:
+                overrides["num_iterations"] = args.iterations
+            if args.delay is not None:
+                overrides["scrape_delay_minutes"] = args.delay
+        if overrides:
+            settings = replace(settings, **overrides)
+    except ValueError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 1
+
+    handlers = configure_logging(
+        settings.log_level,
+        settings.log_format,
+        secrets=(settings.api_key,),
+    )
+    try:
+        result = run_pipeline(settings)
+        return result.exit_code
     except KeyboardInterrupt:
-        logger.info("Pipeline interrupted by user")
-        # Save any collected data before exiting
-        if all_weather_data:
-            logger.info("Saving collected data before exit...")
-            df = parser.to_dataframe(all_weather_data)
-            storage.save_to_csv(df, append=True)
-    except Exception as e:
-        logger.error(f"Unexpected error: {e}", exc_info=True)
-        raise
+        logger.info("Interrupted by user.")
+        return 130
+    except Exception:
+        logger.exception("Unexpected error during weather data pipeline run")
+        return 1
+    finally:
+        remove_handlers(handlers)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

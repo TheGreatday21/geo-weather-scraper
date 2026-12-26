@@ -1,110 +1,90 @@
 """
-Storage module for saving and loading weather data.
+Honest, lock-protected CSV storage with lazy directory creation and schema checks.
 """
-import os
-import pandas as pd
+from __future__ import annotations
+
+import csv
 import logging
+import os
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
-from .config import DATA_DIR, OUTPUT_FILENAME
+from typing import Iterator, Sequence
+
+import pandas as pd
+
+from .schema import COLUMNS, WeatherRecord, records_to_dataframe
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
 
 class WeatherStorage:
-    """Handles storage operations for weather data."""
-    
-    def __init__(self, data_dir: str = None, filename: str = None):
-        """
-        Initialize storage handler.
-        
-        Args:
-            data_dir: Directory to store data files (defaults to config value)
-            filename: Name of the output CSV file (defaults to config value)
-        """
-        self.data_dir = Path(data_dir or DATA_DIR)
-        self.filename = filename or OUTPUT_FILENAME
-        self.filepath = self.data_dir / self.filename
-        
-        # Create data directory if it doesn't exist
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-    
-    def save_to_csv(self, df: pd.DataFrame, append: bool = True) -> bool:
-        """
-        Save DataFrame to CSV file.
-        
-        Args:
-            df: DataFrame to save
-            append: If True, append to existing file; if False, overwrite
-            
-        Returns:
-            True if save was successful, False otherwise
-        """
-        if df.empty:
-            logger.warning("Cannot save empty DataFrame")
-            return False
-        
-        try:
-            file_exists = self.filepath.exists()
-            
-            if append and file_exists:
-                # Append mode: don't write header if file exists
-                df.to_csv(
-                    self.filepath,
-                    mode='a',
-                    header=False,
-                    index=False
-                )
-                logger.info(f"Appended {len(df)} records to {self.filepath}")
-            else:
-                # Write mode: create new file or overwrite
-                df.to_csv(
-                    self.filepath,
-                    mode='w',
-                    header=True,
-                    index=False
-                )
-                logger.info(f"Saved {len(df)} records to {self.filepath}")
-            
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error saving data to CSV: {e}")
-            return False
-    
-    def load_from_csv(self) -> Optional[pd.DataFrame]:
-        """
-        Load weather data from CSV file.
-        
-        Returns:
-            DataFrame with weather data or None if file doesn't exist
-        """
+    """Reads and appends canonical weather records to a CSV file."""
+
+    def __init__(self, filepath: Path | str) -> None:
+        self.filepath = Path(filepath)
+
+    @property
+    def _lock_path(self) -> Path:
+        return self.filepath.with_name(f".{self.filepath.name}.lock")
+
+    @contextmanager
+    def _file_lock(self) -> Iterator[None]:
+        if fcntl is None:
+            yield
+            return
+        self._lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock_path.open("a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+    def _read_existing_header(self) -> list[str]:
+        with self.filepath.open("r", encoding="utf-8", newline="") as handle:
+            return next(csv.reader(handle), [])
+
+    def append_records(self, records: Sequence[WeatherRecord]) -> int:
+        """Append canonical records safely, writing headers for missing or empty files."""
+        if not records:
+            return 0
+
+        self.filepath.parent.mkdir(parents=True, exist_ok=True)
+        df = records_to_dataframe(records)
+
+        with self._file_lock():
+            has_content = self.filepath.exists() and self.filepath.stat().st_size > 0
+            if has_content:
+                existing_header = self._read_existing_header()
+                if set(existing_header) != set(COLUMNS) or len(existing_header) != len(COLUMNS):
+                    raise ValueError(
+                        f"CSV header mismatch in {self.filepath}: "
+                        f"expected {list(COLUMNS)}, found {existing_header}"
+                    )
+                df = df[existing_header]
+
+            mode = "a" if has_content else "w"
+            with self.filepath.open(mode, encoding="utf-8", newline="") as handle:
+                df.to_csv(handle, header=not has_content, index=False, lineterminator="\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+
+        logger.info("Appended %d records to %s", len(records), self.filepath)
+        return len(records)
+
+    def load(self, *, missing_ok: bool = False) -> pd.DataFrame:
+        """Load the CSV file, letting corrupt CSV or I/O errors surface honestly."""
         if not self.filepath.exists():
-            logger.warning(f"File not found: {self.filepath}")
-            return None
-        
-        try:
-            df = pd.read_csv(self.filepath)
-            logger.info(f"Loaded {len(df)} records from {self.filepath}")
-            return df
-        except Exception as e:
-            logger.error(f"Error loading data from CSV: {e}")
-            return None
-    
-    def file_exists(self) -> bool:
-        """
-        Check if the data file exists.
-        
-        Returns:
-            True if file exists, False otherwise
-        """
-        return self.filepath.exists()
-    
-    def get_filepath(self) -> Path:
-        """
-        Get the full filepath for the data file.
-        
-        Returns:
-            Path object for the data file
-        """
-        return self.filepath
+            if missing_ok:
+                return pd.DataFrame(columns=list(COLUMNS))
+            raise FileNotFoundError(self.filepath)
+
+        if self.filepath.stat().st_size == 0:
+            return pd.DataFrame(columns=list(COLUMNS))
+
+        return pd.read_csv(self.filepath)

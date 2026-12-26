@@ -1,257 +1,151 @@
-#GITHUB LINK TO PROJECT : https://github.com/TheGreatday21/geo-weather-scraper 
+# Geo-Weather Scraper
 
+Automated OpenWeatherMap data collection pipeline, desktop GUI, and exploratory climate analysis across the **Kampala–Mukono–Jinja corridor** in Uganda (`UTC+3`, East African Time).
 
-# Geo-weather-scraper
+![Corridor microclimates across the 7 core locations](docs/charts/corridor_microclimates.png)
 
-Geo weather is an open-source python tool for scraping and storing weather data from the OpenWeatherMap API. This tool helps collect weather information for multiple locations over time, enabling better weather prediction and decision-making.
+## Highlights & Key Findings
 
-## Features
+Between **January 29 and December 23, 2026**, automated runs collected **17,067 observations** (17,066 unique `(timestamp, location)` rows) across central Uganda:
 
-It has the capability to collect weather data from multiple location simultaneously, do the scraping automatically at intervals, store this collected data and use jupyter notebooks for exploratory data analysis to pick insights .
+- **Sampling-hour bias matters:** `84.4%` of observations fall inside the `10:00–15:00 EAT` cron window. Controlling for collection hour shifts February's mean from `21.80 °C` (`28.6%` rain) raw to `26.24 °C` (`1.7%` rain) midday-matched.
+- **Corridor microclimates:** **Kyaliwajjala** is warmest during midday (`28.09 °C`; **Bugembe** leads all-hours mean at `27.43 °C` due to heavier midday sampling). Across all hours, **Bugembe** records the lowest rain frequency (`7.2%` vs. `15.3%` in **Bugujju**), while **Kyetume** is consistently windiest (`3.26 m/s` average).
+- **Strong physical coupling:** temperature correlates tightly with humidity (`r = -0.95`) and moderately with surface pressure (`r = -0.57`).
 
+Read the full analysis in **[docs/DATA_INSIGHTS.md](docs/DATA_INSIGHTS.md)** or explore **[notebooks/exploration.ipynb](notebooks/exploration.ipynb)** (runs out of the box using the included 210-row sample at `data/samples/sample_weather_data.csv`).
+
+![Raw vs midday-matched monthly trends](docs/charts/monthly_bias_controlled.png)
+
+## Architecture
+
+The codebase is structured around deep, testable modules with explicit seams (see **[docs/ARCHITECTURE_CHANGELOG.md](docs/ARCHITECTURE_CHANGELOG.md)** for the full before/after walkthrough and **[GLOSSARY.md](GLOSSARY.md)** for domain terms):
+
+| Module | Responsibility |
+| --- | --- |
+| `src/config.py` | Root-anchored `Settings` loader, validation, location parsing, and `.env` persistence |
+| `src/schema.py` | Canonical 10-column `WeatherRecord`, strict payload normalization, and JSON-safe summaries |
+| `src/scraper.py` | `WeatherFetcher` with reusable `Session`, injectable transport/clock seams, retries, and secret redaction |
+| `src/storage.py` | Lock-protected CSV `WeatherStorage` with lazy directory creation, header checks, and honest errors |
+| `src/pipeline.py` | Shared `run_pipeline()` loop with per-iteration flushing, cancel-aware wait, overlap lock, and exit codes |
+| `src/logging_utils.py` | Centralized logging setup with `RedactingFormatter` across messages, args, and tracebacks |
+| `src/analytics.py` | Pure exploratory analytics powering `docs/DATA_INSIGHTS.md` and `notebooks/exploration.ipynb` |
+| `main.py` | Thin CLI entrypoint for manual runs and cron scheduling |
+| `gui_app/app.py` | Tkinter desktop GUI driving the shared settings and pipeline runner |
 
 ## Project Structure
 
-```
-weather-data-pipeline/
-│
+```text
+WEATHER_SCRAPPING_TOOL/
+├── main.py                      # CLI entrypoint (cron-friendly)
 ├── src/
 │   ├── __init__.py
-│   ├── scraper.py      # Weather API scraping logic
-│   ├── parser.py        # Data parsing and transformation
-│   ├── storage.py       # CSV file operations
-│   └── config.py        # Configuration management
-│
-├── data/
-│   └── samples/         # Sample data directory
-│
+│   ├── config.py                # Unified Settings & .env persistence
+│   ├── schema.py                # Canonical record schema & summaries
+│   ├── scraper.py               # Deep WeatherFetcher & retry/redaction logic
+│   ├── storage.py               # Lock-protected CSV storage
+│   ├── pipeline.py              # Shared collection loop & overlap lock
+│   ├── logging_utils.py         # Logging config & secret redaction
+│   └── analytics.py             # Reusable exploratory analytics
+├── gui_app/
+│   ├── app.py                   # Tkinter desktop interface
+│   ├── requirements.txt
+│   └── README.md
 ├── notebooks/
-│   └── exploration.ipynb  # Data exploration notebook
-│
-├── tests/
-│   ├── __init__.py
-│   └── test_scraper.py    # Unit tests
-│
-├── .gitignore
-├── .env.example          # Environment variables template
-├── requirements.txt      # Python dependencies
-├── README.md
-└── main.py              # Main entry point
+│   └── exploration.ipynb        # Executed EDA notebook (auto-falls back to sample CSV)
+├── data/
+│   └── samples/
+│       └── sample_weather_data.csv  # 210-row stratified sample for fresh clones
+├── docs/
+│   ├── ARCHITECTURE_CHANGELOG.md    # Step-by-step refactor guide
+│   ├── DATA_INSIGHTS.md             # Findings report from full 17,067-row dataset
+│   └── charts/                      # Generated visualizations
+├── tests/                       # Seam-level unittest suite (no network or global patching)
+├── GLOSSARY.md                  # Domain vocabulary
+├── .env.example                 # Environment variable template
+├── pyproject.toml               # PEP 621 project metadata
+├── requirements.txt             # Core runtime dependencies
+└── Dockerfile                   # CLI container image
 ```
 
-## Installation
+## Quickstart
 
-1. **Clone the repository** (if applicable) or navigate to the project directory:
+1. **Create a virtual environment and install dependencies:**
    ```bash
-   cd WEATHER_SCRAPPING_TOOL
-   ```
-
-2. **Create a virtual environment** (recommended):
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-
-3. **Install dependencies**:
-   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
    pip install -r requirements.txt
+   # Optional for notebook & chart generation:
+   pip install -e ".[analysis]"
    ```
 
-4. **Set up environment variables**:
+2. **Configure environment variables:**
    ```bash
    cp .env.example .env
    ```
-   
-   Edit `.env` and add your OpenWeatherMap API key:
+   Set `OPENWEATHER_API_KEY` in `.env` (see `.env.example` for all options).
+
+3. **Run the CLI pipeline:**
+   ```bash
+   # Single quick cycle (1 iteration, 0 min delay)
+   python3 main.py --once
+
+   # Default run using .env / environment (cron-friendly)
+   python3 main.py
+
+   # Override schedule flags
+   python3 main.py --iterations 6 --delay 5
    ```
-   OPENWEATHER_API_KEY=your_api_key_here
+   Exit codes: `0` completed/stopped, `1` failed (e.g., auth error or zero records saved), `2` another run already holds the lock.
+
+4. **Launch the desktop GUI:**
+   ```bash
+   python3 gui_app/app.py
    ```
 
-## Usage
+5. **Run the test suite:**
+   ```bash
+   python3 -m unittest discover -s tests -v
+   ```
 
-### Basic Usage
-
-Run the main script to start collecting weather data:
-
-```bash
-python main.py
-```
-
-This will:
-- Collect weather data for all configured locations
-- Run for the specified number of iterations (default: 10)
-- Wait between iterations (default: 3 minutes)
-- Save all data to `data/weather_data.csv`
-
-### Configuration
-
-Edit `.env` file to customize behavior:
-
-```env
-# API Configuration
-OPENWEATHER_API_KEY=your_api_key_here
-OPENWEATHER_BASE_URL=https://api.openweathermap.org/data/2.5/weather
-REQUEST_TIMEOUT=10
-
-# Scraping Configuration
-SCRAPE_DELAY_MINUTES=3      # Minutes between iterations
-NUM_ITERATIONS=10            # Number of data collection cycles
-
-# Data Storage
-OUTPUT_FILENAME=weather_data.csv
-
-# Logging
-LOG_LEVEL=INFO              # DEBUG, INFO, WARNING, ERROR
-```
-
-### Programmatic Usage
-
-You can also use the modules programmatically:
-
-```python
-from src.scraper import WeatherScraper
-from src.parser import WeatherParser
-from src.storage import WeatherStorage
-
-# Initialize components
-scraper = WeatherScraper()
-parser = WeatherParser()
-storage = WeatherStorage()
-
-# Fetch weather data
-locations = [{"name": "Nabuti, Mukono, UG"}]
-data = scraper.fetch_multiple_locations(locations)
-
-# Convert to DataFrame
-df = parser.to_dataframe(data)
-
-# Save to CSV
-storage.save_to_csv(df)
-```
-
-## Data Exploration
-
-Use the provided Jupyter notebook to explore and visualize collected data:
-
-```bash
-jupyter notebook notebooks/exploration.ipynb
-```
-
-The notebook includes:
-- Data loading and inspection
-- Summary statistics
-- Temperature trend visualization
-- Location-based filtering
-- Distribution analysis
-
-## Testing
-
-Run the test suite:
-
-```bash
-python -m pytest tests/
-```
-
-Or run specific tests:
-
-```bash
-python -m pytest tests/test_scraper.py -v
-```
-
-## Data Format
-
-The collected weather data includes:
-
-- `timestamp`: Date and time of collection (EAT timezone)
-- `location`: Location name
-- `weather`: Weather description
-- `temperature(C)`: Temperature in Celsius
-- `wind_speed(mps)`: Wind speed in meters per second
-- `humidity(%)`: Humidity percentage
-- `pressure(hPa)`: Atmospheric pressure
-- `feels_like(C)`: Feels-like temperature
-- `visibility(m)`: Visibility in meters
-- `clouds(%)`: Cloud coverage percentage
+6. **Explore the dataset:**
+   ```bash
+   jupyter notebook notebooks/exploration.ipynb
+   ```
 
 ## Default Locations
 
-The tool is configured to collect data for these locations in Mukono, Uganda:
+Configured in `src/config.py` (override via `LOCATIONS` in `.env` or the GUI):
 
-- Nabuti, Mukono, UG
-- Bugujju, Mukono, UG
-- Seeta, Mukono, UG
-- Namilyango, Mukono, UG
-- Kyetume, Mukono, UG
+- `Kyaliwajjala, Kampala, UG`
+- `Bugujju, Mukono, UG`
+- `Seeta, Mukono, UG`
+- `Namilyango, Mukono, UG`
+- `Kyetume, Mukono, UG`
+- `Nakasero, Kampala, UG`
+- `Bugembe, Jinja, UG`
 
-You can modify the `DEFAULT_LOCATIONS` list in `src/config.py` to change these.
+## Docker (CLI)
 
-## Error Handling
+```bash
+docker build -t geo-weather-scraper .
+docker run --rm --env-file .env -v "$(pwd)/data:/app/data" geo-weather-scraper
+```
 
-The tool includes comprehensive error handling:
+## Data Schema
 
-- **API errors**: Handles timeouts, HTTP errors, and invalid responses
-- **Data validation**: Validates data structure before saving
-- **File operations**: Handles file I/O errors gracefully
-- **Logging**: All errors are logged with detailed information
-
-## Logging
-
-Logs are output to stdout with timestamps and log levels. Set `LOG_LEVEL` in `.env` to control verbosity:
-
-- `DEBUG`: Detailed debugging information
-- `INFO`: General informational messages (default)
-- `WARNING`: Warning messages
-- `ERROR`: Error messages only
-
-## Requirements
-
-- Python 3.8+
-- requests
-- pandas
-- python-dotenv
-
-See `requirements.txt` for specific versions.
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests for new functionality
-5. Ensure all tests pass
-6. Submit a pull request
+| Column | Type | Description |
+| --- | --- | --- |
+| `timestamp` | `str` | Local collection timestamp (`YYYY-MM-DD HH:MM:SS`, `EAT` UTC+3) |
+| `location` | `str` | City/suburb name returned by OpenWeatherMap |
+| `weather` | `str` | Weather condition description (e.g., `broken clouds`, `light rain`) |
+| `temperature(C)` | `float` | Air temperature in °C |
+| `wind_speed(mps)` | `float` | Wind speed in meters/second |
+| `humidity(%)` | `int` | Relative humidity percentage |
+| `pressure(hPa)` | `int` | Atmospheric pressure in hPa |
+| `feels_like(C)` | `float` | Apparent temperature in °C |
+| `visibility(m)` | `int` | Visibility distance in meters |
+| `clouds(%)` | `int` | Cloud cover percentage |
 
 ## License
 
-See LICENSE file for details.
-
-## Troubleshooting
-
-### API Key Issues
-- Ensure your API key is correctly set in `.env`
-- Verify the API key is active on OpenWeatherMap
-- Check for any API rate limits
-
-### Data Not Saving
-- Check file permissions in the `data/` directory
-- Ensure the directory exists (it will be created automatically)
-- Check logs for specific error messages
-
-### Import Errors
-- Ensure you're running from the project root directory
-- Verify all dependencies are installed: `pip install -r requirements.txt`
-- Check that virtual environment is activated
-
-## Future Enhancements
-
-- [ ] Database storage option (PostgreSQL, SQLite)
-- [ ] Real-time data visualization dashboard
-- [ ] Email/SMS alerts for weather conditions
-- [ ] Historical data analysis
-- [ ] Weather prediction models
-- [ ] Docker containerization
-- [ ] Scheduled task support (cron, Celery)
-
-## Support
-
-For issues, questions, or contributions, please open an issue on the repository.
+MIT — see [LICENSE](LICENSE).

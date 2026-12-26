@@ -211,8 +211,15 @@ marimo/_lsp/
 __marimo__/
 
 # Project-specific
-# Data files (keep samples directory structure but ignore actual data)
+# macOS / editor / local state files
+.DS_Store
+.Rhistory
+
+# Data files (keep samples directory structure and sample CSV, ignore collected data & locks)
 data/*.csv
 data/*.json
 data/*.xlsx
+data/*.lock
+data/.*.lock
 !data/samples/.gitkeep
+!data/samples/sample_weather_data.csv
